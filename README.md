@@ -49,14 +49,28 @@ Other scripts:
 - **Export** the whole document or only the selected pages, with a file name of your choice
 - **Split** – save the document as several files: every *n* pages, or by ranges such as `1-3, 4-10, 11-`.
   Each part is a separate download named `name-1.pdf`, `name-2.pdf` … (zero-padded from ten parts on, so they sort)
-- **Remove metadata** (on by default when exporting or splitting) – the file gets no document info (no app name, no dates),
+- **Remove existing metadata** (on by default when exporting or splitting) – the file gets no document info except what you
+  type in yourself (no app name, no dates),
   each page loses its XMP metadata, editing-application data (`PieceInfo`) and last-modified date, and comments lose
   their author name and dates (the comment text stays). Turn it off to have the app write its name and the export date.
   Embedded graphics and images lose the same kinds of metadata, files attached to comments lose their stored dates
-  (the attached file and its name stay), layers lose their creator info, and images lose prepress links (`/OPI`, file paths of high-resolution originals). The original files' title and author are never copied
-  either way. Form fields lose their change dates and signature fields their signature (signer name, date,
+  (the attached file and its name stay), layers lose their creator info, and images lose prepress links (`/OPI`, file paths of high-resolution originals). The original files' creation and change dates and
+  program names are never copied either way. Form fields lose their change dates and signature fields their signature (signer name, date,
   certificate), which no longer matches the edited file anyway. Metadata stored inside image or font data itself
   (such as EXIF in a JPEG) is left as it is.
+- **Set document info** – when exporting or splitting you can type a title, author, subject and keywords. They are
+  written to the PDF's document info (the `Info` dictionary, not XMP), whether or not the existing metadata is removed;
+  empty boxes are left out, and spaces at either end are trimmed.
+  - While existing metadata is removed, the boxes hold only what you type.
+  - Untick *Remove existing metadata* and they also show the current title, author, subject and keywords, which are saved
+    unless you change them. With several files, they come from the first file, in page order, that has any. Most
+    invisible characters are taken out and line breaks become spaces. Only the `Info` dictionary is read, so values stored only
+    in XMP are not shown or kept. Ticking the option again drops them, including any changes you made to them.
+  - When splitting, what came from a file goes only into parts with pages from it, and so does any text you replace
+    it with after unticking. Everything else you typed goes into every part.
+  - Text you typed is offered again only while every file it was typed for is still part of what you are saving (for a
+    document of only blank pages: every one of those pages). It is gone when you close or reload the page.
+  - Once none of the files you unticked *Remove existing metadata* for is open any more, it is ticked again.
 - **Layers** – PDFs with layers (optional content) keep them, with the same layers shown or hidden by default.
   Layer groupings, locked layers and print-only/view-only settings are not carried over.
 - **Nothing left out sneaks along** – pages you deleted or didn't select are not in the file, even when a kept page
@@ -130,7 +144,8 @@ Other scripts:
 ## Known limitations
 
 - Password-protected / encrypted PDFs can't be edited yet (you get a clear message).
-- Bookmarks (outline) and document info (title, author) are not carried over to the exported PDF. Form fields keep
+- Bookmarks (outline) and document-level XMP metadata are not carried over to the exported PDF. The original title, author,
+  subject and keywords are kept only if you untick *Remove existing metadata*, and then from one file. Form fields keep
   their look but can no longer be filled in. Links and buttons keep only simple actions (go to a page, open a web
   address, viewer commands); form actions, scripts, presentation steps, article threads and links into the tag
   structure are removed, because they can name content on other pages.
@@ -151,6 +166,7 @@ Other scripts:
 src/model.ts    page model: move, delete, rotate, insert, crop/resize, split ranges, undo/redo (pure, no DOM)
 src/export.ts   builds the output PDF with pdf-lib (crop, resize, metadata)
 src/tools.ts    Crop & size and Split dialogs
+src/info.ts     document info boxes: what was typed, what came from a file (no DOM)
 src/prune.ts    drops images, fonts etc. that an exported page lists but doesn't use
 src/main.ts     app logic: grid, selection, drag & drop, dialogs, keyboard
 src/ui.ts       static page structure (title bar, toolbar, start screen, dialogs)

@@ -435,7 +435,7 @@ main { flex: 1; display: flex; flex-direction: column; }
   box-shadow: var(--raised), var(--hard);
 }
 .dialog::backdrop { background: rgba(0, 0, 0, .3); }
-.dialog form { padding: 0 14px 14px; display: grid; gap: 14px; }
+.dialog form { padding: 0 14px 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .dialog form > header {
   margin: 0 -14px; padding: 3px 8px 4px;
   background: linear-gradient(90deg, var(--title-a), var(--title-b)); color: var(--title-text);
@@ -484,6 +484,9 @@ form.custom .custom-only { display: flex; }
 form.custom .orient, form.match .orient { display: none; }
 #crop-dialog { width: min(470px, 94vw); }
 .row.four label { min-width: 0; }
+.row.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.row.two label { min-width: 0; }
+.info .note { margin-top: 6px; overflow-wrap: anywhere; }
 .choice { display: flex; align-items: center; gap: 6px; min-height: 28px; font-size: 11.5px; }
 .choice input[type="radio"], .check input { margin: 0; accent-color: var(--hi); }
 .choice .short, .ranges {

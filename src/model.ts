@@ -127,6 +127,22 @@ export const ptToMm = (pt: number): number => pt / MM;
 /** Removes invisible direction and format marks, which could make a name display differently from what it is. */
 export const stripInvisible = (s: string): string => s.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '');
 
+/** What typed document info belongs to: the files these pages come from, or the pages themselves if all are blank. */
+export function infoOwners(list: readonly PageItem[]): string[] {
+  const files = new Set(list.flatMap((p) => (p.kind === 'source' ? [`file:${p.sourceId}`] : [])));
+  return files.size ? [...files] : list.map((p) => `page:${p.id}`);
+}
+
+/** After more typing: what was typed before keeps its owners, and the current pages are added. */
+export const addInfoOwners = (before: readonly string[] | null, list: readonly PageItem[]): string[] =>
+  [...new Set([...(before ?? []), ...infoOwners(list)])];
+
+/** Whether info typed for `owners` may be offered for `list`: only if everything it was typed for is still in there. */
+export function infoStillFits(owners: readonly string[], list: readonly PageItem[]): boolean {
+  const now = new Set(list.flatMap((p) => [`page:${p.id}`, ...(p.kind === 'source' ? [`file:${p.sourceId}`] : [])]));
+  return owners.every((o) => now.has(o));
+}
+
 /** Turn user input into a safe file name (without extension).
  *  Removes characters that are invalid on Windows, macOS or Linux. */
 export function cleanFileName(name: string, fallback: string): string {

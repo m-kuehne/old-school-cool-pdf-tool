@@ -24,7 +24,8 @@
 ## v2 additions (built)
 - **Split** into several files (every n pages or by ranges), each a separate download.
 - **Pictures to PDF** – JPEG/PNG/WebP/GIF/BMP become one page each, fitted to A4.
-- **Remove metadata** – option (on by default) in Export and Split.
+- **Remove existing metadata** – option (on by default) in Export and Split.
+- **Set document info** – optional title, author, subject and keywords in Export and Split, filled in from the file when existing metadata isn't removed.
 - **Install as an app** – web app manifest + a generated service worker that keeps only the app's own files for offline use.
 - **Crop & size** – trim margins (crop box) and/or fit pages onto A3/A4/A5/Letter/Legal.
 

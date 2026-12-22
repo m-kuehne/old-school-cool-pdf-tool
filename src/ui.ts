@@ -1,10 +1,14 @@
 // Static page structure: title bar, toolbar, start screen, overlays and dialogs.
 import { $, MOD, h } from './dom';
 import { icons, type Icon } from './icons';
+import type { DocInfo } from './export';
 import type { SizeKey } from './thumbs';
 
 export const APP_NAME = 'old-school-cool-pdf-tool';
 const DISCLAIMER = 'the claims this tool makes, for example about privacy and removed metadata, are a best effort by Opus 5.6, an AI model. They have not been checked in detail by a human.';
+
+/** Asks the browser not to remember typed text, or check or complete it (some browsers use an online service for that). */
+const PRIVATE_TEXT = { spellcheck: 'false', autocomplete: 'off', writingsuggestions: 'false' };
 
 export function buildUi(): void {
   const btn = (id: string, icon: Icon, label: string, hint: string, cls = '') =>
@@ -54,7 +58,7 @@ export function buildUi(): void {
               h('button', { id: 'btn-add-empty', class: 'btn primary lg' }, 'Choose files'),
               h('span', { class: 'hint' }, 'or press ', h('kbd', {}, MOD), ' ', h('kbd', {}, 'O'))),
             h('fieldset', { class: 'what' }, h('legend', {}, 'What it does'),
-              h('ul', { class: 'features' }, ...['Merge files', 'Reorder pages', 'Rotate pages', 'Crop and resize', 'Insert blank pages', 'Delete pages', 'Split into files', 'Pictures to PDF', 'Remove metadata'].map((t) => h('li', {}, t)))),
+              h('ul', { class: 'features' }, ...['Merge files', 'Reorder pages', 'Rotate pages', 'Crop and resize', 'Insert blank pages', 'Delete pages', 'Split into files', 'Pictures to PDF', 'Remove or set metadata'].map((t) => h('li', {}, t)))),
             h('ul', { class: 'badges', 'aria-label': 'Promises' },
               ...([['b1', '100%', 'Local'], ['b2', 'No', 'Uploads'], ['b3', 'No', 'Tracking'], ['b4', 'No', 'Cookies'], ['b5', 'MIT', 'License']] as const)
                 .map(([c, a, b]) => h('li', { class: `badge ${c}` }, h('b', {}, a), h('span', {}, b)))),
@@ -86,7 +90,12 @@ export function buildUi(): void {
 
   const stripBox = () => h('label', { class: 'check' },
     h('input', { type: 'checkbox', name: 'strip', checked: true }),
-    ' Remove metadata', h('small', {}, ' (no app name or export date; removes page metadata, editing history, and comment authors and dates)'));
+    ' Remove existing metadata', h('small', {}, ' (document info, page metadata, editing history, and comment authors and dates; also leaves out this app’s name and the export date)'));
+  const infoInput = (key: keyof DocInfo, label: string) =>
+    h('label', {}, label, h('input', { type: 'text', name: `info-${key}`, ...PRIVATE_TEXT }));
+  const infoFields = () => h('fieldset', { class: 'info' }, h('legend', {}, 'Document info (optional)'),
+    h('div', { class: 'row two' }, infoInput('title', 'Title'), infoInput('author', 'Author'), infoInput('subject', 'Subject'), infoInput('keywords', 'Keywords')),
+    h('p', { class: 'note info-about', 'aria-live': 'polite' }));
   const footer = (cancelId: string, okLabel: string) => h('footer', {},
     h('button', { type: 'button', class: 'btn', id: cancelId }, 'Cancel'),
     h('button', { type: 'submit', class: 'btn primary' }, okLabel));
@@ -122,9 +131,10 @@ export function buildUi(): void {
       h('header', {}, h('h2', { id: 'export-title' }, 'Export PDF'), h('p', { class: 'sub', id: 'export-sub' })),
       h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'File name'),
         h('span', { class: 'suffixed' },
-          h('input', { type: 'text', name: 'filename', required: true, spellcheck: 'false', autocomplete: 'off' }),
+          h('input', { type: 'text', name: 'filename', required: true, ...PRIVATE_TEXT }),
           h('span', { class: 'suffix' }, '.pdf'))),
       stripBox(),
+      infoFields(),
       h('p', { class: 'note' }, 'Your browser saves it to its download folder, or asks where to save it, depending on your browser settings.'),
       footer('export-cancel', 'Save PDF')));
 
@@ -157,12 +167,13 @@ export function buildUi(): void {
         h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'mode', value: 'every', checked: true }), ' Every ',
           h('input', { type: 'number', name: 'every', min: '1', step: '1', value: '1', 'aria-label': 'Pages per file', class: 'short' }), h('span', { id: 'split-every-unit' }, 'page')),
         h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'mode', value: 'ranges' }), ' By page ranges'),
-        h('input', { type: 'text', name: 'ranges', 'aria-label': 'Page ranges', spellcheck: 'false', autocomplete: 'off', class: 'ranges' })),
+        h('input', { type: 'text', name: 'ranges', 'aria-label': 'Page ranges', ...PRIVATE_TEXT, class: 'ranges' })),
       h('label', { class: 'field' }, h('span', { class: 'flabel' }, 'File names'),
         h('span', { class: 'suffixed' },
-          h('input', { type: 'text', name: 'basename', required: true, spellcheck: 'false', autocomplete: 'off' }),
+          h('input', { type: 'text', name: 'basename', required: true, ...PRIVATE_TEXT }),
           h('span', { class: 'suffix', id: 'split-suffix' }, '-1.pdf …'))),
       stripBox(),
+      infoFields(),
       h('p', { class: 'note' }, 'Each part is a separate download. Your browser may ask once whether this page may download several files.'),
       footer('split-cancel', 'Save files')));
 

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFStream, PDFString, degrees } from 'pdf-lib';
-import { PAPER_SIZES, chunkRanges, clampMargins, cropAndFit, parseRanges, shapedSize, type PageItem, type SourcePage } from '../src/model';
-import { buildPdf } from '../src/export';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFStream, PDFString, degrees } from 'pdf-lib';
+import { PAPER_SIZES, chunkRanges, clampMargins, cropAndFit, addInfoOwners, infoOwners, infoStillFits, parseRanges, shapedSize, type PageItem, type SourcePage } from '../src/model';
+import { buildPdf, readInfo } from '../src/export';
+import { InfoBoxes } from '../src/info';
 import { imagePdf } from '../src/load';
 
 const src = (id: string, extra: Partial<SourcePage> = {}): SourcePage =>
@@ -99,6 +100,132 @@ describe('export of cropped and resized pages', () => {
     expect(out.catalog.get(PDFName.of('Metadata'))).toBeUndefined();
     expect(new TextDecoder('latin1').decode(bytes)).not.toMatch(/secret|pdf-lib|old-school-cool/);
     expect(out.getPage(0).node).toBeInstanceOf(PDFDict);
+  });
+});
+
+describe('when typed document info is offered again', () => {
+  const from = (sourceId: string) => src(`p-${sourceId}`, { sourceId });
+  const blank = (id: string): PageItem => ({ id, kind: 'blank', width: 1, height: 1, rotation: 0 });
+  it('needs every file it was typed for', () => {
+    expect(infoStillFits(infoOwners([from('a')]), [from('b'), from('a')])).toBe(true); // file added, reordered
+    expect(infoStillFits(infoOwners([from('a')]), [from('b')])).toBe(false);
+    expect(infoStillFits(infoOwners([from('a'), from('b')]), [from('b')])).toBe(false);
+  });
+  it('still needs the earlier owners after typing in another box', () => {
+    const owners = addInfoOwners(addInfoOwners(null, [blank('1')]), [blank('1'), from('a')]);
+    expect(infoStillFits(owners, [blank('1'), from('a')])).toBe(true);
+    expect(infoStillFits(owners, [from('a')])).toBe(false);
+  });
+  it('needs the same pages when all are blank', () => {
+    expect(infoStillFits(infoOwners([blank('1')]), [blank('1'), from('a')])).toBe(true);
+    expect(infoStillFits(infoOwners([blank('1')]), [blank('2')])).toBe(false);
+  });
+});
+
+describe('readInfo', () => {
+  it('reads text in both notations, on one line, and skips what is missing, empty or damaged', async () => {
+    const d = await PDFDocument.create({ updateMetadata: false });
+    d.addPage([100, 100]);
+    expect(readInfo(d)).toEqual({});
+    d.setTitle('Räksmörgås 日本');
+    const info = d.context.lookup(d.context.trailerInfo.Info) as PDFDict;
+    info.set(PDFName.of('Author'), PDFString.of('A\\nB'));
+    info.set(PDFName.of('Subject'), PDFString.of(' '));
+    info.set(PDFName.of('Keywords'), PDFName.of('NotText'));
+    const loaded = await PDFDocument.load(await d.save(), { updateMetadata: false });
+    expect(readInfo(loaded)).toEqual({ title: 'Räksmörgås 日本', author: 'A B' });
+    info.set(PDFName.of('Title'), PDFString.of('\u00ef\u00bb\u00bfZo\u00c3\u00ab')); // UTF-8 bytes
+    info.set(PDFName.of('Author'), PDFHexString.fromText('\u200b\u2060'));
+    info.set(PDFName.of('Subject'), PDFHexString.fromText('\u001ben-US\u001ba\u200bb\u2800\ufffa      c'));
+    expect(readInfo(d)).toEqual({ title: 'Zoë', subject: 'ab c' });
+  });
+});
+
+describe('document info boxes', () => {
+  const page = (sourceId: string) => src(`p-${sourceId}`, { sourceId });
+  const [A, B, C] = ['a', 'b', 'c'].map(page);
+  const files: Record<string, { title?: string; author?: string }> = { a: { title: 'TA', author: 'Ann' }, b: { title: 'TB' }, c: {} };
+  const boxes = (list: PageItem[], strip = false) => {
+    const b = new InfoBoxes((id) => ({ name: `${id}.pdf`, info: files[id] }));
+    b.open(list, list);
+    if (!strip) b.setStrip(false);
+    return b;
+  };
+
+  it('shows a file\'s info only while metadata is kept, from the first file that has any', () => {
+    expect(boxes([C, A, B], true).value('title')).toBe('');
+    expect(boxes([C, A, B]).value('title')).toBe('TA');
+    expect(boxes([C, B, A]).value('title')).toBe('TB');
+  });
+  it('drops everything that came from a file when metadata is removed again, edited or retyped', () => {
+    const b = boxes([A]);
+    b.type('title', 'TAx'); b.type('title', 'TA'); b.type('author', 'Ann B'); b.type('subject', 'mine');
+    b.setStrip(true);
+    expect(b.infoFor([A])).toEqual({ title: '', author: '', subject: 'mine', keywords: '' });
+  });
+  it('keeps typed text through both settings', () => {
+    const b = boxes([A], true);
+    b.type('title', 'Mine'); b.setStrip(false);
+    expect([b.value('title'), b.value('author')]).toEqual(['Mine', 'Ann']);
+    b.type('title', 'Mine 2'); b.setStrip(true);
+    expect(b.value('title')).toBe('Mine 2');
+  });
+  it('keeps emptied boxes empty for fewer pages, until the setting changes', () => {
+    const b = boxes([A, B]);
+    b.type('author', ''); b.type('title', 'Both');
+    b.open([A], [A, B]);
+    expect([b.value('title'), b.value('author')]).toEqual(['TA', '']);
+    b.setStrip(true); b.setStrip(false);
+    expect(b.value('author')).toBe('Ann');
+  });
+  it('writes a file\'s info only to parts with its pages, and typed text to all', () => {
+    const b = boxes([A, B]);
+    b.type('subject', 'mine');
+    expect(b.infoFor([A])).toMatchObject({ title: 'TA', subject: 'mine' });
+    expect(b.infoFor([B])).toEqual({ title: '', author: '', subject: 'mine', keywords: '' });
+    expect(b.note(true)).toContain('Filled in from “a.pdf”');
+    b.type('title', 'New'); b.type('author', 'Me');
+    expect(b.note(true)).toContain('Your changes replace the info from “a.pdf”');
+    expect(b.infoFor([B]).title).toBe('');
+    b.type('title', ''); b.type('author', '');
+    expect(b.note(true)).toContain('in place of the info from “a.pdf” goes only into parts');
+  });
+  it('goes back to removing metadata for a different document', () => {
+    const b = boxes([A]);
+    b.open([B], [A, B]);
+    expect([b.strip, b.value('title')]).toEqual([false, 'TB']); // same document, other selection
+    b.open([B], [B]);
+    expect([b.strip, b.value('title')]).toEqual([true, '']);
+  });
+});
+
+describe('document info typed by the user', () => {
+  const blank: PageItem = { id: 'b', kind: 'blank', width: 100, height: 100, rotation: 0 };
+  const info = { title: ' Räksmörgås 日本 ', author: 'A. Writer', subject: ' \u200b ', keywords: 'one, two words, three' };
+  const infoKeys = (d: PDFDocument) => (d.context.lookup(d.context.trailerInfo.Info) as PDFDict | undefined)?.keys().map((k) => k.decodeText()).sort();
+
+  it('is the only document info when existing metadata is removed', async () => {
+    const out = await PDFDocument.load(await buildPdf([blank], new Map(), { stripMetadata: true, info }), { updateMetadata: false });
+    expect(out.getTitle()).toBe('Räksmörgås 日本');
+    expect(out.getAuthor()).toBe('A. Writer');
+    expect(out.getKeywords()).toBe('one, two words, three');
+    expect(infoKeys(out)).toEqual(['Author', 'Keywords', 'Title']); // no blank subject, app name or dates
+  });
+
+  it('is added to the app name and dates otherwise', async () => {
+    const out = await PDFDocument.load(await buildPdf([blank], new Map(), { info }), { updateMetadata: false });
+    expect(infoKeys(out)).toEqual(['Author', 'CreationDate', 'Creator', 'Keywords', 'ModDate', 'Producer', 'Title']);
+  });
+
+  it('writes no info at all when nothing is typed, and never the original\'s', async () => {
+    const d = await PDFDocument.create();
+    d.addPage([100, 100]);
+    d.setTitle('ORIGINAL');
+    const a = await PDFDocument.load(await d.save(), { updateMetadata: false });
+    const out = await PDFDocument.load(await buildPdf([src('1')], new Map([['a', a]]), { stripMetadata: true, info: { title: '', author: ' ' } }), { updateMetadata: false });
+    expect(out.context.trailerInfo.Info).toBeUndefined();
+    const titled = await PDFDocument.load(await buildPdf([src('1')], new Map([['a', a]]), { info: { author: 'New' } }), { updateMetadata: false });
+    expect(titled.getTitle()).toBeUndefined();
   });
 });
 

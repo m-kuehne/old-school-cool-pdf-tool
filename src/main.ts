@@ -9,12 +9,13 @@ import {
   shapedSize, stripInvisible,
   type BlankPage, type PageItem, type PaperName, type SourcePage,
 } from './model';
-import { ExportError, buildPdf } from './export';
+import { ExportError, INFO_KEYS, buildPdf, readInfo } from './export';
+import { InfoBoxes } from './info';
 import { imageFileToPdf, isImageFile, loadForEditing } from './load';
 import { icons } from './icons';
 import { shownSize } from './pdfobj';
 import { $, MOD, busy, busyDone, download, h, isBusy, nextFrame, plural, skeleton, toast, type BusyAction } from './dom';
-import { applyCrop, field, openCropDialog, openSplitDialog, runSplit, splitRanges, syncSplitForm, type ToolContext } from './tools';
+import { applyCrop, field, openCropDialog, openSplitDialog, runSplit, splitRanges, syncSplitForm, type MetadataChoice, type ToolContext } from './tools';
 import { SIZES, ThumbRenderer, isSizeKey, renderPageToBlobUrl, type SizeKey } from './thumbs';
 import { buildUi } from './ui';
 
@@ -517,6 +518,32 @@ function defaultExportName(onlySelected: boolean): string {
   return `${base}-${onlySelected && list.length < pages().length ? 'selection' : 'edited'}`;
 }
 
+/** The document info boxes, shared by the Export and Split windows */
+const infoBoxes = new InfoBoxes((id) => {
+  const { lib, name } = sources.get(id)!;
+  return { name, info: readInfo(lib) };
+});
+
+function showInfo(): void {
+  for (const id of ['#export-dialog', '#split-dialog']) {
+    const form = $(id).querySelector('form')!;
+    field(form, 'strip').checked = infoBoxes.strip;
+    for (const key of INFO_KEYS) {
+      const input = field(form, `info-${key}`);
+      if (input.value !== infoBoxes.value(key)) input.value = infoBoxes.value(key);
+    }
+    const about = form.querySelector('.info-about')!;
+    const note = infoBoxes.note(id === '#split-dialog');
+    if (about.textContent !== note) about.textContent = note; // a live region: only touched when it changes
+  }
+}
+
+/** Before showing Export or Split for `list` */
+function refreshInfoFields(list: PageItem[]): void {
+  infoBoxes.open(list, pages());
+  showInfo();
+}
+
 function openExportDialog(onlySelected: boolean): void {
   const count = onlySelected ? selection.size : pages().length;
   if (!count) { toast(onlySelected ? 'Select some pages first.' : 'Nothing to export yet. Add a PDF first.'); return; }
@@ -527,19 +554,24 @@ function openExportDialog(onlySelected: boolean): void {
   input.value = reuse || defaultExportName(onlySelected);
   $('#export-title').textContent = onlySelected ? 'Export selected pages' : 'Export PDF';
   $('#export-sub').textContent = plural(count, 'page');
+  refreshInfoFields(onlySelected ? pages().filter((p) => selection.has(p.id)) : pages());
   dlg.showModal();
+  dlg.scrollTop = 0;
   input.select();
 }
 
-function buildFrom(list: PageItem[], stripMetadata: boolean): Promise<Uint8Array> {
+const metadataChoice = (): MetadataChoice => ({ strip: infoBoxes.strip, infoFor: (list) => infoBoxes.infoFor(list) });
+
+function buildFrom(list: PageItem[], { strip, infoFor }: MetadataChoice): Promise<Uint8Array> {
   return buildPdf(list, new Map([...sources].map(([id, s]) => [id, s.lib])), {
-    stripMetadata,
+    stripMetadata: strip,
+    info: infoFor(list),
     positionOf: (p) => pages().indexOf(p) + 1,
     onKeptWhole: () => toast('Note: some pages use an unusual encoding, so pictures or fonts from pages you left out may still be inside the file.', 'info', 9000),
   });
 }
 
-async function doExport(onlySelected: boolean, fileName: string, strip: boolean): Promise<void> {
+async function doExport(onlySelected: boolean, fileName: string, metadata: MetadataChoice): Promise<void> {
   const list = onlySelected ? pages().filter((p) => selection.has(p.id)) : pages();
   if (!list.length) return;
   const btn = $(onlySelected ? '#btn-extract' : '#btn-export') as HTMLButtonElement;
@@ -548,7 +580,7 @@ async function doExport(onlySelected: boolean, fileName: string, strip: boolean)
   busy('Building your PDF', plural(list.length, 'page'), null);
   await nextFrame();
   try {
-    const bytes = await buildFrom(list, strip);
+    const bytes = await buildFrom(list, metadata);
     download(bytes, `${fileName}.pdf`);
     if (list.length === pages().length) exportedState = pages(); // everything was saved
     toast(`Exported ${fileName}.pdf · ${plural(list.length, 'page')}`);
@@ -952,7 +984,7 @@ function wireEvents(): void {
     const name = cleanFileName(input.value, cleanFileName(defaultExportName(exportOnlySelected), 'document'));
     if (!exportOnlySelected) lastExport = { name, key: exportKey() };
     exportDlg.close();
-    doExport(exportOnlySelected, name, field(exportForm, 'strip').checked);
+    doExport(exportOnlySelected, name, metadataChoice());
   });
   $('#export-cancel').addEventListener('click', () => exportDlg.close());
 
@@ -966,9 +998,14 @@ function wireEvents(): void {
   // Split dialog
   const splitDlg = $<HTMLDialogElement>('#split-dialog');
   const splitForm = splitDlg.querySelector('form')!;
-  // One "Remove metadata" choice for both Export and Split.
-  for (const [from, to] of [[exportForm, splitForm], [splitForm, exportForm]]) {
-    field(from, 'strip').addEventListener('change', () => { field(to, 'strip').checked = field(from, 'strip').checked; });
+  // Export and Split share their metadata choices.
+  for (const form of [exportForm, splitForm]) {
+    const strip = field(form, 'strip');
+    strip.addEventListener('change', () => { infoBoxes.setStrip(strip.checked); showInfo(); });
+    for (const key of INFO_KEYS) {
+      const input = field(form, `info-${key}`);
+      input.addEventListener('input', () => { infoBoxes.type(key, input.value); showInfo(); });
+    }
   }
   // Typing in a mode's own box picks that mode.
   splitForm.addEventListener('focusin', (e) => {
@@ -985,10 +1022,10 @@ function wireEvents(): void {
     const ranges = splitRanges(tools, splitForm);
     if (!ranges) return;
     splitDlg.close();
-    void runSplit(tools, ranges, field(splitForm, 'basename').value, field(splitForm, 'strip').checked);
+    void runSplit(tools, ranges, field(splitForm, 'basename').value, metadataChoice());
   });
   $('#split-cancel').addEventListener('click', () => splitDlg.close());
-  $('#btn-split').addEventListener('click', () => openSplitDialog(tools));
+  $('#btn-split').addEventListener('click', () => { refreshInfoFields(pages()); openSplitDialog(tools); });
 
   // Move dialog
   const moveDlg = $('#move-dialog') as HTMLDialogElement;

@@ -1,16 +1,23 @@
 // Builds the output PDF from the page model. Runs entirely in memory.
 import { deref, get, userUnit, visibleBox } from './pdfobj';
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFPage, PDFRawStream, PDFRef, PDFStream, PDFString, degrees, type PDFObject } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFPage, PDFRawStream, PDFRef, PDFStream, PDFString, degrees, type PDFObject } from 'pdf-lib';
 import { objectsPerPause } from './dom';
 import { pruneResources, streamBytes } from './prune';
-import { orientPaper, type Margins, type PageItem, type SourcePage } from './model';
+import { orientPaper, stripInvisible, type Margins, type PageItem, type SourcePage } from './model';
 
 /** A problem with the user's file, with a message that can be shown as is. */
 export class ExportError extends Error {}
 
+/** Document info as shown in the Export and Split windows. Empty values are not written. */
+export const INFO_KEYS = ['title', 'author', 'subject', 'keywords'] as const;
+export type InfoKey = (typeof INFO_KEYS)[number];
+export type DocInfo = Partial<Record<InfoKey, string>>;
+
 export interface BuildOptions {
   /** Leave out the document info (app name, dates) and per-page metadata / editing history. */
   stripMetadata?: boolean;
+  /** Written to the new file, whether or not the old metadata is removed. */
+  info?: DocInfo;
   /** The page's number as the user sees it, for error messages (default: its place in `pages`) */
   positionOf?: (p: PageItem) => number;
   /** Called when some page's unused resources could not be removed (see prune.ts). */
@@ -139,6 +146,7 @@ export async function buildPdf(
     out.setCreationDate(now);
     out.setModificationDate(now);
   }
+  writeInfo(out, options.info ?? {});
   // Article threads (/B beads) belong to the source's catalog, which isn't copied; their info names an author.
   // Page-level actions (on open/close) can point anywhere, like annotation actions.
   // Presentation steps (/PresSteps) can hold scripts too.
@@ -150,6 +158,41 @@ export async function buildPdf(
   writeLayers(out);
   removeUnreachable(out); // what stripping and merging layers left behind
   return out.save({ objectsPerTick: objectsPerPause() });
+}
+
+/** The title, author, subject and keywords in a loaded file's document info (not XMP). Missing, empty or damaged ones are left out. */
+export function readInfo(doc: PDFDocument): DocInfo {
+  const dict = deref(doc.context, doc.context.trailerInfo.Info, PDFDict);
+  const info: DocInfo = {};
+  for (const [key, name] of [['title', 'Title'], ['author', 'Author'], ['subject', 'Subject'], ['keywords', 'Keywords']] as const) {
+    const value = get(dict, name, PDFString) ?? get(dict, name, PDFHexString);
+    if (!value) continue;
+    try {
+      // PDF 2.0 also allows UTF-8, marked by its first three bytes; pdf-lib doesn't know that.
+      const bytes = value.asBytes();
+      const utf8 = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+      // What is saved must be visible in the box: no invisible characters, one line, no long gaps.
+      const text = (utf8 ? new TextDecoder().decode(bytes) : value.decodeText())
+        .replace(/\u001b[\w-]{2,12}\u001b/g, '') // language codes, not part of the text
+        .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800]/gu, '')
+        .replace(/[\p{Cc}\s]+/gu, ' ')
+        .trim();
+      if (text) info[key] = text;
+    } catch (e) { console.warn(e); }
+  }
+  return info;
+}
+
+/** Writes only what is in the boxes; with nothing there, no info dictionary is created here. */
+function writeInfo(out: PDFDocument, info: DocInfo): void {
+  const [title, author, subject, keywords] = INFO_KEYS.map((key) => {
+    const text = info[key]?.trim() ?? '';
+    return stripInvisible(text).trim() ? text : ''; // only invisible marks counts as empty
+  });
+  if (title) out.setTitle(title);
+  if (author) out.setAuthor(author);
+  if (subject) out.setSubject(subject);
+  if (keywords) out.setKeywords([keywords]); // one entry: pdf-lib joins several with spaces, losing the commas
 }
 
 const N = (name: string) => PDFName.of(name);

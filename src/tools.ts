@@ -1,11 +1,18 @@
 // The "Crop & size" and "Split" dialogs. They work through a small context
 // object, so they don't reach into the app's state directly.
-import { ExportError } from './export';
+import { ExportError, type DocInfo } from './export';
 import { $, busy, busyDone, download, nextFrame, plural, toast } from './dom';
 import {
   MIN_SIDE, chunkRanges, clampMargins, cleanFileName, cropAndFit, isPaperName, mmToPt, parseRanges, ptToMm,
   type PageItem, type PaperName, type SourcePage,
 } from './model';
+
+/** The metadata choices of the Export and Split windows */
+export interface MetadataChoice {
+  strip: boolean;
+  /** The document info for a file made of these pages */
+  infoFor(list: PageItem[]): DocInfo;
+}
 
 export interface ToolContext {
   pages(): PageItem[];
@@ -13,7 +20,7 @@ export interface ToolContext {
   /** A source page's size as shown, before crop, resize and user rotation */
   baseSize(p: SourcePage): readonly [number, number];
   commit(next: PageItem[]): void;
-  build(list: PageItem[], stripMetadata: boolean): Promise<Uint8Array>;
+  build(list: PageItem[], metadata: MetadataChoice): Promise<Uint8Array>;
   /** Default file name without extension, e.g. "report-edited" */
   baseName(): string;
   /** Marks the current pages as saved (no "unsaved work" warning on leaving) */
@@ -72,6 +79,7 @@ export function openSplitDialog(ctx: ToolContext): void {
   field(form, 'ranges').placeholder = `e.g. 1-${Math.ceil(count / 2)}, ${Math.ceil(count / 2) + 1}-${count}`;
   syncSplitForm(ctx, form);
   dlg.showModal();
+  dlg.scrollTop = 0; // may still be scrolled down from last time
 }
 
 /** Part numbers are zero-padded to the same width, so the files sort in order. */
@@ -115,7 +123,7 @@ export function splitRanges(ctx: ToolContext, form: HTMLFormElement): [number, n
   }
 }
 
-export async function runSplit(ctx: ToolContext, ranges: [number, number][], baseName: string, stripMetadata: boolean): Promise<void> {
+export async function runSplit(ctx: ToolContext, ranges: [number, number][], baseName: string, metadata: MetadataChoice): Promise<void> {
   const list = ctx.pages();
   const base = cleanFileName(baseName, 'document');
   try {
@@ -124,7 +132,7 @@ export async function runSplit(ctx: ToolContext, ranges: [number, number][], bas
     for (const [i, [a, b]] of ranges.entries()) {
       busy(`Building part ${i + 1} of ${ranges.length}`, a === b ? `Page ${a + 1}` : `Pages ${a + 1}–${b + 1}`, i / ranges.length);
       await nextFrame();
-      parts.push(await ctx.build(list.slice(a, b + 1), stripMetadata));
+      parts.push(await ctx.build(list.slice(a, b + 1), metadata));
     }
     for (const [i, bytes] of parts.entries()) {
       busy(`Saving part ${i + 1} of ${ranges.length}`, partName(base, i, ranges.length), 1);
