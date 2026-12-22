@@ -8,6 +8,8 @@ is served from, and only for its own files (code, styles, icons, app manifest, s
 > **Please note:** the claims in this README and in the app, for example about privacy, security and removed metadata,
 > are a best effort by Opus 5.6, an AI model. They have not been checked in detail by a human.
 
+**Try it:** <https://m-kuehne.github.io/old-school-cool-pdf-tool/> (built from `main` by `.github/workflows/pages.yml`)
+
 ## Run locally
 
 Requires [Node.js](https://nodejs.org) 20.19 or newer.
