@@ -177,7 +177,7 @@ src/dom.ts      small DOM helpers (element builder, toasts, busy window)
 src/icons.ts    16 × 16 pixel icons as bitmaps
 src/trusted-types.ts  Trusted Types policy for the pdf.js worker
 src/style.css   styles, light + dark theme
-public/icons/   app icons for the install manifest
+public/icons/   app icons for the install manifest and the iPhone home screen
 test/           Vitest tests
 ```
 
