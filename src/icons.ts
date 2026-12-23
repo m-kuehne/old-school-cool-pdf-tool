@@ -3,14 +3,23 @@
 const mirror = (rows: string[]) => rows.map((r) => [...r].reverse().join(''));
 
 /** A 16 × 16 pixel icon as SVG path data. Turned into DOM nodes by dom.ts (no HTML parsing). */
-export interface Icon { readonly d: string }
+export interface Icon { readonly d: string; readonly fill?: string; readonly layers?: readonly Icon[] }
 
-function pix(rows: string[]): Icon {
+function pix(rows: string[], ink = '#'): Icon {
   let d = '';
   rows.forEach((row, y) => {
-    for (const m of row.matchAll(/#+/g)) d += `M${m.index} ${y}h${m[0].length}v1h-${m[0].length}z`;
+    for (const m of row.matchAll(new RegExp(`${ink}+`, 'g'))) d += `M${m.index} ${y}h${m[0].length}v1h-${m[0].length}z`;
   });
   return { d };
+}
+
+/** A picture in fixed colours: each letter in the bitmap is one colour, drawn on a full square of `ground`. */
+function art(rows: string[], ground: string, colours: Record<string, string>): Icon {
+  return {
+    d: 'M0 0h16v16h-16z',
+    fill: ground,
+    layers: Object.entries(colours).map(([ink, fill]) => ({ ...pix(rows, ink), fill })),
+  };
 }
 
 const UNDO = [
@@ -135,24 +144,25 @@ export const icons = {
     '....########....',
     '................',
   ]),
-  logo: pix([
+  /** The app icon: a page in sunglasses. Same drawing as the favicon in index.html. */
+  logo: art([
     '................',
-    '..########......',
-    '..#......##.....',
-    '..#......#.#....',
-    '..#......####...',
-    '..#.........#...',
-    '..#.######..#...',
-    '..#.........#...',
-    '..#.#####...#...',
-    '..#.........#...',
-    '..#.######..#...',
-    '..#.........#...',
-    '..#.....###.#...',
-    '..#.........#...',
-    '..###########...',
+    '...WWWWWWWM.....',
+    '...WWWWWWWMM....',
+    '...WWWWWWWMMM...',
+    '...WWWWWWWWWW...',
+    '.KKKKKKKKKKKKKK.',
+    '...KKWKKWKKWKK..',
+    '...WWKKWWWWKK...',
+    '...WWWWWWWWWW...',
+    '...WWWWWWWWWW...',
+    '...WWWWWWWRWW...',
+    '...WWRRRRRWWW...',
+    '...WWWWWWWWWW...',
+    '...WWWWWWWWWW...',
+    '...WWWWWWWWWW...',
     '................',
-  ]),
+  ], '#0a246a', { W: '#ffffff', M: '#808080', K: '#000000', R: '#d40000' }),
   upload: pix([
     '................',
     '.......##.......',

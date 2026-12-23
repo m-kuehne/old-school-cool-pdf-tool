@@ -36,9 +36,12 @@ const SVG = 'http://www.w3.org/2000/svg';
 export function svgNode(icon: Icon): SVGSVGElement {
   const svg = document.createElementNS(SVG, 'svg');
   for (const [k, v] of Object.entries({ viewBox: '0 0 16 16', width: '16', height: '16', fill: 'currentColor', 'shape-rendering': 'crispEdges', 'aria-hidden': 'true', focusable: 'false' })) svg.setAttribute(k, v);
-  const path = document.createElementNS(SVG, 'path');
-  path.setAttribute('d', icon.d);
-  svg.append(path);
+  for (const { d, fill } of [icon, ...(icon.layers ?? [])]) {
+    const path = document.createElementNS(SVG, 'path');
+    path.setAttribute('d', d);
+    if (fill) path.setAttribute('fill', fill);
+    svg.append(path);
+  }
   return svg;
 }
 
